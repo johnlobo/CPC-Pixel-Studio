@@ -1,0 +1,6 @@
+{
+  "name": "CPC Pixel Studio",
+  "description": "Pixel art editor and AI image converter specialized for Amstrad CPC Mode 0 graphics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
