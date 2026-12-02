@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ConversionVariant, DitherMethod } from '../types';
+import { ConversionVariant, DitherMethod, CPCVideoMode, CPC_MODE_SPECS } from '../types';
 import { Layers, Eye, Sliders, Check, ArrowRight } from 'lucide-react';
 
 interface CPCConversionsGalleryProps {
@@ -10,6 +10,7 @@ interface CPCConversionsGalleryProps {
   onDitherMethodChange: (method: DitherMethod) => void;
   onOpenInEditor: (variant: ConversionVariant) => void;
   originalImageSrc: string | null;
+  videoMode: CPCVideoMode;
 }
 
 export const CPCConversionsGallery: React.FC<CPCConversionsGalleryProps> = ({
@@ -20,6 +21,7 @@ export const CPCConversionsGallery: React.FC<CPCConversionsGalleryProps> = ({
   onDitherMethodChange,
   onOpenInEditor,
   originalImageSrc,
+  videoMode,
 }) => {
   const [compareMode, setCompareMode] = useState(false);
   const [compareVariant1Id, setCompareVariant1Id] = useState<string | null>(variants[0]?.id || null);
@@ -38,7 +40,7 @@ export const CPCConversionsGallery: React.FC<CPCConversionsGalleryProps> = ({
         <div>
           <h2 className="text-lg font-bold font-mono text-cyan-400 flex items-center gap-2">
             <Layers className="w-5 h-5 text-amber-400" />
-            CPC Mode 0 Conversion Gallery
+            CPC {CPC_MODE_SPECS[videoMode].label} Conversion Gallery
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
             Compara las 5 estrategias de reducción a resolución y paleta hardware del Amstrad CPC.

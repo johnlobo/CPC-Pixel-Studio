@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Sparkles, Check } from 'lucide-react';
 
 interface PromptModalProps {
@@ -18,6 +18,10 @@ export const PromptModal: React.FC<PromptModalProps> = ({
 }) => {
   const [editedPrompt, setEditedPrompt] = useState(enhancedPrompt);
 
+  useEffect(() => {
+    setEditedPrompt(enhancedPrompt);
+  }, [enhancedPrompt]);
+
   if (!isOpen) return null;
 
   return (
@@ -26,7 +30,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
         <div className="flex justify-between items-center border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2 text-cyan-400 font-semibold text-lg">
             <Sparkles className="w-5 h-5 text-amber-400" />
-            Prompt IA Optimizado (Amstrad CPC Mode 0)
+            Prompt IA Optimizado (Amstrad CPC)
           </div>
           <button
             onClick={onClose}
@@ -56,7 +60,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             className="w-full bg-slate-950 border border-cyan-500/40 rounded-lg p-3 text-sm font-mono text-slate-100 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400"
           />
           <p className="text-xs text-slate-500 mt-1">
-            Este prompt incluye directivas de bajo detalle, silueta marcada y contraste para optimizar la reducción a Mode 0.
+            Este prompt incluye directivas de bajo detalle, silueta marcada y contraste para optimizar la reducción a la paleta hardware CPC.
           </p>
         </div>
 

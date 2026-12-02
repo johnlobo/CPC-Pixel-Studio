@@ -23,9 +23,12 @@ import {
   AICandidate,
   QuotaNotice,
   AIProviderType,
+  CPCVideoMode,
+  CPC_MODE_SPECS,
 } from './types';
 import { CPC_27_PALETTE, extractActivePalette, findNearestCPCColor } from './cpc/palette';
-import { validateCPCMode0, calculateReadabilityScore } from './cpc/validation';
+import { generateCompiledMaskedSpriteZ80 } from './cpc/spriteCodegen';
+import { validateCPCMode, calculateReadabilityScore } from './cpc/validation';
 import { HistoryManager } from './editor/history';
 import { resizeNearestNeighbor, dataUrlToImageData, imageDataToDataUrl, imageDataToCanvas } from './image-processing/resize';
 import { quantizeToCPC, optimizePaletteForImage } from './image-processing/quantize';
@@ -33,13 +36,16 @@ import { applyDithering } from './image-processing/dithering';
 import { processShapeOptimization, processEdgeOptimization } from './image-processing/simplify';
 import { performPixelCleanup, PixelCleanupResult } from './image-processing/cleanup';
 import { aiProvider } from './ai/provider';
-import { Wand2, Layers, Film, X } from 'lucide-react';
+import { Wand2, Layers, Film, X, ChevronsLeft, ChevronsRight, Palette } from 'lucide-react';
 
 const historyManager = new HistoryManager();
 
 export default function App() {
   // Main view tab
   const [activeTab, setActiveTab] = useState<'editor' | 'conversions' | 'sprites'>('editor');
+
+  // CPC Video Mode (Mode 0 / Mode 1 / Mode 2) — governs max size, max colors, pixel aspect
+  const [videoMode, setVideoMode] = useState<CPCVideoMode>('Mode0');
 
   // Graphic Dimensions
   const [size, setSize] = useState<{ width: number; height: number }>({ width: 16, height: 24 });
@@ -80,12 +86,14 @@ export default function App() {
   const [conversionVariants, setConversionVariants] = useState<ConversionVariant[]>([]);
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
   const [ditherMethod, setDitherMethod] = useState<DitherMethod>('None');
+  const [simulatePixelAspect, setSimulatePixelAspect] = useState<boolean>(true);
+  const [crtSimulation, setCrtSimulation] = useState<'Off' | 'Scanlines' | 'Soft CRT'>('Off');
 
   // Game Palette (Project locked)
   const [gamePalette, setGamePalette] = useState<GamePalette>({
     id: 'proj-palette-1',
     name: 'Game Palette',
-    colors: CPC_27_PALETTE.slice(0, 16),
+    colors: CPC_27_PALETTE.slice(0, CPC_MODE_SPECS[videoMode].maxColors),
     locked: false,
   });
 
@@ -102,6 +110,7 @@ export default function App() {
   const [cleanupResult, setCleanupResult] = useState<PixelCleanupResult | null>(null);
 
   const [isRealSizeModalOpen, setIsRealSizeModalOpen] = useState(false);
+  const [isRightPanelCollapsed, setIsRightPanelCollapsed] = useState(false);
 
   // Helper to push history step
   const pushHistory = useCallback((desc: string, imgData: ImageData, pal: CPCColor[]) => {
@@ -166,21 +175,37 @@ export default function App() {
   };
 
   // Generate 5 CPC Conversion Variants for candidate or imported image
-  const handleConvertToCPC = async () => {
+  const handleConvertToCPC = async (overrideDitherMethod?: DitherMethod) => {
     const candidate = candidates.find((c) => c.id === selectedCandidateId);
     const sourceDataUrl = candidate?.dataUrl || originalLoadedImageSrc;
     if (!sourceDataUrl) return;
 
+    const activeDitherMethod = overrideDitherMethod ?? ditherMethod;
+
     try {
-      const srcImageData = await dataUrlToImageData(sourceDataUrl);
+      // SVG candidates (from the Gemini Flash text-to-SVG fallback) are already vector-drawn on a
+      // viewBox that exactly matches the target sprite size. Rasterizing them without an explicit
+      // size falls back to the browser's default SVG intrinsic size (300x150 CSS px, wrong aspect
+      // ratio), which visibly squashes/distorts the artwork before any of our own resizing even
+      // runs. Raster candidates (Gemini image / Pollinations) keep their native resolution here so
+      // Variant B's full-res-quantize-then-downscale still has real detail to work with.
+      const isSvgCandidate = sourceDataUrl.startsWith('data:image/svg+xml');
+      const srcImageData = isSvgCandidate
+        ? await dataUrlToImageData(sourceDataUrl, size.width, size.height)
+        : await dataUrlToImageData(sourceDataUrl);
       const targetPalette = gamePalette.locked ? gamePalette.colors : CPC_27_PALETTE;
 
       // Variant A: Nearest
       const resizedNearest = resizeNearestNeighbor(srcImageData, size.width, size.height);
       const varA_Data = quantizeToCPC(resizedNearest, targetPalette);
 
-      // Variant B: Quantized
-      const varB_Data = quantizeToCPC(resizedNearest, targetPalette);
+      // Variant B: Quantized (cuantiza a resolución completa ANTES de reducir tamaño — evita el
+      // ruido de sombreados/degradados típico de imágenes generadas por IA: al cuantizar primero,
+      // el nearest-neighbor final samplea regiones de color ya planas en vez de tono continuo)
+      const modeMaxColors = CPC_MODE_SPECS[videoMode].maxColors;
+      const optimizedPalette = optimizePaletteForImage(srcImageData, modeMaxColors, modeMaxColors);
+      const quantizedFullRes = quantizeToCPC(srcImageData, optimizedPalette);
+      const varB_Data = resizeNearestNeighbor(quantizedFullRes, size.width, size.height);
 
       // Variant C: Shape Optimized
       const varC_Data = processShapeOptimization(srcImageData, size.width, size.height, targetPalette);
@@ -188,8 +213,10 @@ export default function App() {
       // Variant D: Edge Optimized
       const varD_Data = processEdgeOptimization(srcImageData, size.width, size.height, targetPalette);
 
-      // Variant E: Dithered
-      const varE_Data = applyDithering(varA_Data, ditherMethod === 'None' ? 'Ordered' : ditherMethod, targetPalette);
+      // Variant E: Dithered (None = sin tramado, usa el resultado de Variant A tal cual)
+      const varE_Data = activeDitherMethod === 'None'
+        ? varA_Data
+        : applyDithering(varA_Data, activeDitherMethod, targetPalette);
 
       const newVariants: ConversionVariant[] = [
         {
@@ -203,7 +230,7 @@ export default function App() {
         {
           id: 'quantized',
           name: 'B — Quantized',
-          description: 'Reducción + cuantización directa a los 27 colores hardware CPC.',
+          description: 'Cuantización a paleta optimizada ANTES de reducir tamaño — mejor para imágenes de IA con sombreado o degradado.',
           imageData: varB_Data,
           dataUrl: imageDataToDataUrl(varB_Data),
           palette: extractActivePalette(varB_Data, targetPalette),
@@ -267,6 +294,45 @@ export default function App() {
     reader.readAsDataURL(file);
   };
 
+  // Load a .json project file previously written by handleSaveProject
+  const handleLoadProjectFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      const proj = JSON.parse(text);
+      if (!proj.imageDataUrl || !proj.width || !proj.height) {
+        throw new Error('Missing imageDataUrl/width/height in project file');
+      }
+
+      const imgData = await dataUrlToImageData(proj.imageDataUrl, proj.width, proj.height);
+      setSize({ width: proj.width, height: proj.height });
+      setCurrentImageData(imgData);
+
+      const restoredPalette: CPCColor[] = Array.isArray(proj.activePalette)
+        ? proj.activePalette
+        : extractActivePalette(imgData);
+      setActivePalette(restoredPalette);
+
+      if (proj.gamePalette) {
+        setGamePalette(proj.gamePalette);
+      }
+
+      pushHistory(`Loaded project: ${proj.name || file.name}`, imgData, restoredPalette);
+      setActiveTab('editor');
+    } catch (err) {
+      console.error('Failed to load project file:', err);
+      window.alert('El archivo de proyecto no es válido o está corrupto.');
+    }
+  };
+
+  // Routes the file picker to image loading or project (.json) loading based on file type
+  const handleOpenFile = (file: File) => {
+    if (file.name.toLowerCase().endsWith('.json') || file.type === 'application/json') {
+      handleLoadProjectFile(file);
+    } else {
+      handleOpenImageFile(file);
+    }
+  };
+
   // Canvas Modification Callback
   const handleCanvasModify = (newImgData: ImageData, desc: string) => {
     setCurrentImageData(newImgData);
@@ -301,6 +367,45 @@ export default function App() {
     }
   };
 
+  // Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z redo, and tool shortcuts (B/G/W) — ignored while typing
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      const isEditable = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
+      if (isEditable) return;
+
+      const key = e.key.toLowerCase();
+
+      if (key === 'z' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+        return;
+      }
+
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((activeTab !== 'editor' && activeTab !== 'sprites')) return;
+
+      if (key === 'b') {
+        setActiveTool('pencil');
+      } else if (key === 'e') {
+        setActiveTool('eraser');
+      } else if (key === 'g') {
+        setActiveTool('fill');
+      } else if (key === 'w') {
+        setActiveTool('magic-wand');
+      } else if (key === 'm') {
+        setActiveTool('select');
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleUndo, handleRedo, activeTab]);
+
   const handleJumpToHistoryStep = (stepId: string) => {
     const step = historyManager.jumpToStep(stepId);
     if (step) {
@@ -312,7 +417,7 @@ export default function App() {
 
   // Palette Optimization
   const handleOptimizePalette = (maxColors: number) => {
-    const optColors = optimizePaletteForImage(currentImageData, maxColors);
+    const optColors = optimizePaletteForImage(currentImageData, maxColors, CPC_MODE_SPECS[videoMode].maxColors);
     const quantized = quantizeToCPC(currentImageData, optColors);
     setCurrentImageData(quantized);
     setActivePalette(optColors);
@@ -384,8 +489,46 @@ export default function App() {
   const handleExportPNG = (scale: number = 1) => {
     const dataUrl = imageDataToDataUrl(currentImageData, scale);
     const link = document.createElement('a');
-    link.download = `cpc-mode0-sprite-${size.width}x${size.height}${scale > 1 ? `-x${scale}` : ''}.png`;
+    link.download = `cpc-${videoMode.toLowerCase()}-sprite-${size.width}x${size.height}${scale > 1 ? `-x${scale}` : ''}.png`;
     link.href = dataUrl;
+    link.click();
+  };
+
+  // Export the current sprite as a self-contained, unrolled Z80 "compiled sprite" routine
+  const handleExportCompiledSprite = () => {
+    const defaultLabel = `draw_${size.width}x${size.height}`;
+    const label = window.prompt('Nombre de la rutina (label ASM):', defaultLabel);
+    if (!label) return;
+
+    const palette = gamePalette.locked ? gamePalette.colors : activePalette;
+    const asm = generateCompiledMaskedSpriteZ80(currentImageData, palette, videoMode, label);
+    const blob = new Blob([asm], { type: 'text/plain' });
+    const link = document.createElement('a');
+    link.download = `${label}.s`;
+    link.href = URL.createObjectURL(blob);
+    link.click();
+  };
+
+  // Export all sprite frames as a single horizontal strip PNG (real sprite sheet, not just 1 frame)
+  const handleExportSpriteSheet = () => {
+    if (frames.length === 0) return;
+    const frameW = frames[0].imageData.width;
+    const frameH = frames[0].imageData.height;
+
+    const sheetCanvas = document.createElement('canvas');
+    sheetCanvas.width = frameW * frames.length;
+    sheetCanvas.height = frameH;
+    const ctx = sheetCanvas.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+
+    frames.forEach((frame, i) => {
+      const frameCanvas = imageDataToCanvas(frame.imageData);
+      ctx.drawImage(frameCanvas, i * frameW, 0);
+    });
+
+    const link = document.createElement('a');
+    link.download = `cpc-spritesheet-${frames.length}frames-${frameW}x${frameH}.png`;
+    link.href = sheetCanvas.toDataURL('image/png');
     link.click();
   };
 
@@ -410,8 +553,8 @@ export default function App() {
   };
 
   // Stats & Validations
-  const validation = validateCPCMode0(currentImageData);
-  const readability = calculateReadabilityScore(currentImageData);
+  const validation = validateCPCMode(currentImageData, videoMode);
+  const readability = calculateReadabilityScore(currentImageData, videoMode);
 
   return (
     <div className="flex flex-col h-screen w-screen bg-slate-950 font-sans overflow-hidden text-slate-100 select-none">
@@ -425,9 +568,10 @@ export default function App() {
           setCurrentImageData(newImg);
           pushHistory('New Canvas', newImg, []);
         }}
-        onOpenImage={handleOpenImageFile}
+        onOpenImage={handleOpenFile}
         onSaveProject={handleSaveProject}
         onExportPNG={handleExportPNG}
+        onExportCompiledSprite={handleExportCompiledSprite}
         canUndo={historyManager.canUndo()}
         canRedo={historyManager.canRedo()}
         onUndo={handleUndo}
@@ -437,6 +581,8 @@ export default function App() {
         showGrid={showGrid}
         onToggleGrid={() => setShowGrid(!showGrid)}
         onOpenRealSizePreview={() => setIsRealSizeModalOpen(true)}
+        videoMode={videoMode}
+        onVideoModeChange={setVideoMode}
       />
 
       {/* Main Studio Body */}
@@ -456,6 +602,7 @@ export default function App() {
           }}
           currentSize={size}
           onSizeChange={(w, h) => setSize({ width: w, height: h })}
+          videoMode={videoMode}
           advancedPromptOverride={advancedPromptOverride}
           provider={aiProviderType}
           onProviderChange={setAiProviderType}
@@ -466,7 +613,7 @@ export default function App() {
         />
 
         {/* Central Workspace Area */}
-        <main className="flex-1 flex flex-col bg-slate-950 overflow-hidden relative">
+        <main className="flex-1 min-w-0 flex flex-col bg-slate-950 overflow-hidden relative">
           {/* Navigation View Tabs */}
           <div className="bg-slate-900 border-b border-slate-800 px-4 flex items-center justify-between text-xs text-slate-300">
             <div className="flex items-center gap-1">
@@ -519,6 +666,7 @@ export default function App() {
                 onColorPick={setSelectedColor}
                 onCanvasModify={handleCanvasModify}
                 zoom={zoom}
+                onZoomChange={setZoom}
                 showGrid={showGrid}
                 onOpenCleanupModal={handleOpenCleanupModal}
                 onCreateVariations={handleCreateVariations}
@@ -533,10 +681,11 @@ export default function App() {
                 ditherMethod={ditherMethod}
                 onDitherMethodChange={(method) => {
                   setDitherMethod(method);
-                  handleConvertToCPC();
+                  handleConvertToCPC(method);
                 }}
                 onOpenInEditor={handleOpenVariantInEditor}
                 originalImageSrc={originalLoadedImageSrc}
+                videoMode={videoMode}
               />
             )}
 
@@ -550,6 +699,7 @@ export default function App() {
                   onColorPick={setSelectedColor}
                   onCanvasModify={handleCanvasModify}
                   zoom={zoom}
+                  onZoomChange={setZoom}
                   showGrid={showGrid}
                   onOpenCleanupModal={handleOpenCleanupModal}
                   onCreateVariations={handleCreateVariations}
@@ -589,7 +739,7 @@ export default function App() {
                     }
                   }}
                   activeFrameId={activeFrameId}
-                  onExportSpriteSheet={() => handleExportPNG(1)}
+                  onExportSpriteSheet={handleExportSpriteSheet}
                 />
               </div>
             )}
@@ -597,35 +747,67 @@ export default function App() {
         </main>
 
         {/* Right Panel: Palette + History & Stats */}
-        <div className="w-80 flex flex-col border-l border-slate-800 bg-slate-900/90 h-full overflow-y-auto p-4 gap-6">
-          <PalettePanel
-            activePalette={activePalette}
-            selectedColor={selectedColor}
-            onSelectColor={setSelectedColor}
-            onOptimizePalette={handleOptimizePalette}
-            gamePalette={gamePalette}
-            onToggleLockGamePalette={() => setGamePalette({ ...gamePalette, locked: !gamePalette.locked })}
-            onReplaceColor={handleReplaceColor}
-            affectedPixelCount={null}
-          />
+        {isRightPanelCollapsed ? (
+          <aside className="w-10 shrink-0 bg-slate-900/90 border-l border-slate-800 flex flex-col items-center h-full select-none py-4 gap-3">
+            <button
+              onClick={() => setIsRightPanelCollapsed(false)}
+              className="p-1.5 hover:bg-slate-800 rounded text-slate-400 hover:text-slate-200 cursor-pointer"
+              title="Expandir panel de paleta"
+            >
+              <ChevronsLeft className="w-4 h-4" />
+            </button>
+            <Palette className="w-4 h-4 text-cyan-400" />
+            <span
+              className="text-[10px] font-bold font-mono uppercase tracking-widest text-slate-500"
+              style={{ writingMode: 'vertical-rl' }}
+            >
+              CPC Palette
+            </span>
+          </aside>
+        ) : (
+          <div className="w-80 shrink-0 flex flex-col border-l border-slate-800 bg-slate-900/90 h-full overflow-y-auto p-4 gap-6">
+            <button
+              onClick={() => setIsRightPanelCollapsed(true)}
+              className="self-end p-1 hover:bg-slate-800 rounded text-slate-400 hover:text-slate-200 cursor-pointer -mb-2"
+              title="Colapsar panel de paleta"
+            >
+              <ChevronsRight className="w-4 h-4" />
+            </button>
 
-          <HistoryAndStatsPanel
-            history={history}
-            currentHistoryIndex={currentHistoryIndex}
-            onJumpToHistoryStep={handleJumpToHistoryStep}
-            validation={validation}
-            readability={readability}
-          />
-        </div>
+            <PalettePanel
+              activePalette={activePalette}
+              selectedColor={selectedColor}
+              onSelectColor={setSelectedColor}
+              onOptimizePalette={handleOptimizePalette}
+              gamePalette={gamePalette}
+              onToggleLockGamePalette={() => setGamePalette({ ...gamePalette, locked: !gamePalette.locked })}
+              onReplaceColor={handleReplaceColor}
+              affectedPixelCount={null}
+              videoMode={videoMode}
+            />
+
+            <HistoryAndStatsPanel
+              history={history}
+              currentHistoryIndex={currentHistoryIndex}
+              onJumpToHistoryStep={handleJumpToHistoryStep}
+              validation={validation}
+              readability={readability}
+              currentImageData={currentImageData}
+              activePalette={activePalette}
+              videoMode={videoMode}
+            />
+          </div>
+        )}
       </div>
 
       {/* Bottom Preview Bar */}
       <CPCPreviewBar
         imageData={currentImageData}
-        simulateMode0Pixels={true}
-        onToggleSimulateMode0={() => {}}
-        crtSimulation="Off"
-        onChangeCRTSimulation={() => {}}
+        videoMode={videoMode}
+        simulatePixelAspect={simulatePixelAspect}
+        onToggleSimulatePixelAspect={() => setSimulatePixelAspect((v) => !v)}
+        crtSimulation={crtSimulation}
+        onChangeCRTSimulation={setCrtSimulation}
       />
 
       {/* Modals */}

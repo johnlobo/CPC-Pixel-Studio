@@ -14,12 +14,26 @@ import {
   Sparkles,
   Monitor,
 } from 'lucide-react';
+import { APP_VERSION } from '../version';
+import { CPCVideoMode, CPC_MODE_SPECS } from '../types';
+
+const ZOOM_LEVELS = [100, 150, 200, 300, 400, 600, 800, 1000, 1200, 1600, 2000, 2400, 2800, 3200];
+
+function nextZoomLevel(current: number, direction: 1 | -1): number {
+  if (direction === 1) {
+    const next = ZOOM_LEVELS.find((z) => z > current);
+    return next ?? ZOOM_LEVELS[ZOOM_LEVELS.length - 1];
+  }
+  const prev = [...ZOOM_LEVELS].reverse().find((z) => z < current);
+  return prev ?? ZOOM_LEVELS[0];
+}
 
 interface HeaderBarProps {
   onNewProject: () => void;
   onOpenImage: (file: File) => void;
   onSaveProject: () => void;
   onExportPNG: (scale: number) => void;
+  onExportCompiledSprite: () => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -29,6 +43,8 @@ interface HeaderBarProps {
   showGrid: boolean;
   onToggleGrid: () => void;
   onOpenRealSizePreview: () => void;
+  videoMode: CPCVideoMode;
+  onVideoModeChange: (mode: CPCVideoMode) => void;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -36,6 +52,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onOpenImage,
   onSaveProject,
   onExportPNG,
+  onExportCompiledSprite,
   canUndo,
   canRedo,
   onUndo,
@@ -45,6 +62,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   showGrid,
   onToggleGrid,
   onOpenRealSizePreview,
+  videoMode,
+  onVideoModeChange,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showExportMenu, setShowExportMenu] = useState(false);
@@ -66,10 +85,22 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         <div>
           <h1 className="font-bold text-slate-100 font-mono tracking-tight text-base flex items-center gap-2">
             CPC Pixel Studio
-            <span className="text-[10px] bg-cyan-950 text-cyan-400 border border-cyan-800/80 px-2 py-0.5 rounded-full font-sans uppercase tracking-widest font-semibold">
-              Mode 0
-            </span>
+            <select
+              value={videoMode}
+              onChange={(e) => onVideoModeChange(e.target.value as CPCVideoMode)}
+              title="Modo de vídeo Amstrad CPC activo"
+              className="text-[10px] bg-cyan-950 text-cyan-400 border border-cyan-800/80 px-2 py-0.5 rounded-full font-sans uppercase tracking-widest font-semibold cursor-pointer focus:outline-none"
+            >
+              {Object.values(CPC_MODE_SPECS).map((spec) => (
+                <option key={spec.mode} value={spec.mode}>
+                  {spec.label} ({spec.maxColors}c)
+                </option>
+              ))}
+            </select>
           </h1>
+          <span className="text-[10px] text-slate-500 font-mono tracking-wide">
+            v{APP_VERSION}
+          </span>
         </div>
       </div>
 
@@ -85,11 +116,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <span className="hidden sm:inline">Nuevo</span>
         </button>
 
-        {/* Open Image */}
+        {/* Open Image or Project */}
         <button
           onClick={() => fileInputRef.current?.click()}
           className="px-2.5 py-1.5 hover:bg-slate-800 rounded text-slate-300 hover:text-slate-100 flex items-center gap-1.5 transition-colors cursor-pointer"
-          title="Abrir imagen existente"
+          title="Abrir imagen (PNG/JPG/WebP) o proyecto guardado (.json)"
         >
           <FolderOpen className="w-3.5 h-3.5 text-slate-400" />
           <span className="hidden sm:inline">Abrir</span>
@@ -98,7 +129,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           type="file"
           ref={fileInputRef}
           onChange={handleFileChange}
-          accept="image/png,image/jpeg,image/webp"
+          accept="image/png,image/jpeg,image/webp,application/json,.json"
           className="hidden"
         />
 
@@ -109,7 +140,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           title="Guardar proyecto"
         >
           <Save className="w-3.5 h-3.5 text-slate-400" />
-          <span className="hidden sm:inline">Guardar</span>
+          <span className="hidden sm:inline">Guardar Proyecto</span>
         </button>
 
         <div className="w-px h-4 bg-slate-800 mx-1" />
@@ -141,7 +172,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         {/* Zoom Controls */}
         <div className="flex items-center gap-1 px-1">
           <button
-            onClick={() => onZoomChange(Math.max(100, zoom / 2))}
+            onClick={() => onZoomChange(nextZoomLevel(zoom, -1))}
             className="p-1 hover:bg-slate-800 rounded text-slate-400 hover:text-slate-200 cursor-pointer"
             title="Alejar Zoom"
           >
@@ -151,7 +182,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             {zoom}%
           </span>
           <button
-            onClick={() => onZoomChange(Math.min(3200, zoom * 2))}
+            onClick={() => onZoomChange(nextZoomLevel(zoom, 1))}
             className="p-1 hover:bg-slate-800 rounded text-slate-400 hover:text-slate-200 cursor-pointer"
             title="Acercar Zoom"
           >
@@ -218,6 +249,19 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <span className="font-semibold text-slate-100">Vista Previa Ampliada (x8)</span>
               <span className="text-[10px] text-slate-400">
                 Ideal para portafolio o redes sociales con nearest-neighbour.
+              </span>
+            </button>
+            <div className="h-px bg-slate-800 my-1" />
+            <button
+              onClick={() => {
+                onExportCompiledSprite();
+                setShowExportMenu(false);
+              }}
+              className="text-left px-3 py-2 hover:bg-slate-800 rounded-lg flex flex-col gap-0.5 cursor-pointer"
+            >
+              <span className="font-semibold text-slate-100">Compiled Sprite (Z80 ASM)</span>
+              <span className="text-[10px] text-slate-400">
+                Rutina Z80 desenrollada con máscara, sin tabla de datos. HL = posición (Y múltiplo de 8).
               </span>
             </button>
           </div>

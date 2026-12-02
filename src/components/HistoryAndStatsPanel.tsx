@@ -1,6 +1,8 @@
-import React from 'react';
-import { HistoryStep, CPCValidationResult, ReadabilityScore } from '../types';
-import { History, CheckCircle2, AlertOctagon, Sparkles, BarChart2 } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { HistoryStep, CPCValidationResult, ReadabilityScore, CPCColor, CPCVideoMode, CPC_MODE_SPECS } from '../types';
+import { History, CheckCircle2, AlertOctagon, Sparkles, BarChart2, MemoryStick, PieChart } from 'lucide-react';
+import { calculateColorUsage, calculateModeBytes } from '../cpc/stats';
+import { CPC_27_PALETTE } from '../cpc/palette';
 
 interface HistoryAndStatsPanelProps {
   history: HistoryStep[];
@@ -8,6 +10,9 @@ interface HistoryAndStatsPanelProps {
   onJumpToHistoryStep: (stepId: string) => void;
   validation: CPCValidationResult;
   readability: ReadabilityScore;
+  currentImageData: ImageData;
+  activePalette: CPCColor[];
+  videoMode: CPCVideoMode;
 }
 
 export const HistoryAndStatsPanel: React.FC<HistoryAndStatsPanelProps> = ({
@@ -16,7 +21,18 @@ export const HistoryAndStatsPanel: React.FC<HistoryAndStatsPanelProps> = ({
   onJumpToHistoryStep,
   validation,
   readability,
+  currentImageData,
+  activePalette,
+  videoMode,
 }) => {
+  const colorUsage = useMemo(
+    () => calculateColorUsage(currentImageData, activePalette.length > 0 ? activePalette : CPC_27_PALETTE),
+    [currentImageData, activePalette]
+  );
+  const memoryBytes = useMemo(
+    () => calculateModeBytes(validation.width, validation.height, videoMode),
+    [validation.width, validation.height, videoMode]
+  );
   const getBadgeColor = (score: ReadabilityScore['score']) => {
     switch (score) {
       case 'Excellent':
@@ -83,7 +99,7 @@ export const HistoryAndStatsPanel: React.FC<HistoryAndStatsPanelProps> = ({
           <div>Ancho: <strong className="text-slate-200">{validation.width} px</strong></div>
           <div>Alto: <strong className="text-slate-200">{validation.height} px</strong></div>
           <div>Total Píxeles: <strong className="text-slate-200">{validation.totalPixels}</strong></div>
-          <div>Colores: <strong className="text-cyan-400">{validation.colorCount} / 16</strong></div>
+          <div>Colores: <strong className="text-cyan-400">{validation.colorCount} / {validation.maxColors}</strong></div>
         </div>
 
         {!validation.isCompatible && (
@@ -93,6 +109,48 @@ export const HistoryAndStatsPanel: React.FC<HistoryAndStatsPanelProps> = ({
             ))}
           </div>
         )}
+      </div>
+
+      {/* VRAM Usage */}
+      <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800 flex flex-col gap-2.5">
+        <div className="flex items-center gap-1.5 font-semibold text-slate-300">
+          <MemoryStick className="w-4 h-4 text-cyan-400" />
+          Uso de Memoria ({CPC_MODE_SPECS[videoMode].label})
+        </div>
+        <div className="font-mono text-[11px] text-slate-400">
+          <strong className="text-cyan-400 text-sm">{memoryBytes}</strong> bytes
+          <span className="text-slate-600"> ({(memoryBytes / 1024).toFixed(2)} KB)</span>
+        </div>
+      </div>
+
+      {/* Color Distribution */}
+      <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800 flex flex-col gap-2.5">
+        <div className="flex items-center gap-1.5 font-semibold text-slate-300">
+          <PieChart className="w-4 h-4 text-cyan-400" />
+          Distribución de Color
+        </div>
+        <div className="flex flex-col gap-1.5">
+          {colorUsage.length === 0 && (
+            <span className="text-slate-600 text-[11px]">Sin píxeles opacos</span>
+          )}
+          {colorUsage.map((entry) => (
+            <div key={entry.color.id} className="flex items-center gap-2 text-[11px] font-mono">
+              <span
+                className="w-3 h-3 rounded-sm border border-slate-700 shrink-0"
+                style={{ backgroundColor: entry.color.hex }}
+                title={entry.color.name}
+              />
+              <span className="text-slate-400 truncate flex-1">{entry.color.name}</span>
+              <div className="w-16 h-1.5 bg-slate-900 rounded-full overflow-hidden shrink-0">
+                <div
+                  className="h-full bg-cyan-500"
+                  style={{ width: `${entry.percent}%` }}
+                />
+              </div>
+              <span className="text-slate-300 w-10 text-right shrink-0">{entry.percent}%</span>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* History Log Tree */}

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { CPCColor, GamePalette } from '../types';
+import React, { useState, useEffect, useMemo } from 'react';
+import { CPCColor, GamePalette, CPCVideoMode, CPC_MODE_SPECS } from '../types';
 import { CPC_27_PALETTE } from '../cpc/palette';
 import {
   Palette,
@@ -22,7 +22,10 @@ interface PalettePanelProps {
   onToggleLockGamePalette: () => void;
   onReplaceColor: (targetColor: CPCColor, replacementColor: CPCColor) => void;
   affectedPixelCount: number | null;
+  videoMode: CPCVideoMode;
 }
+
+const COLOR_OPTIONS = [2, 4, 8, 12, 16];
 
 export const PalettePanel: React.FC<PalettePanelProps> = ({
   activePalette,
@@ -33,15 +36,27 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
   onToggleLockGamePalette,
   onReplaceColor,
   affectedPixelCount,
+  videoMode,
 }) => {
-  const [maxColorsSelect, setMaxColorsSelect] = useState<number>(16);
+  const modeMaxColors = CPC_MODE_SPECS[videoMode].maxColors;
+  const availableColorOptions = useMemo(
+    () => COLOR_OPTIONS.filter((n) => n <= modeMaxColors),
+    [modeMaxColors]
+  );
+
+  const [maxColorsSelect, setMaxColorsSelect] = useState<number>(modeMaxColors);
+
+  useEffect(() => {
+    setMaxColorsSelect(modeMaxColors);
+  }, [modeMaxColors]);
+
   const [replaceFrom, setReplaceFrom] = useState<CPCColor | null>(null);
   const [replaceTo, setReplaceTo] = useState<CPCColor | null>(null);
 
-  const isOverColorLimit = activePalette.length > 16;
+  const isOverColorLimit = activePalette.length > modeMaxColors;
 
   return (
-    <aside className="w-80 bg-slate-900/90 border-l border-slate-800 flex flex-col text-slate-200 h-full overflow-y-auto select-none p-4 gap-5">
+    <aside className="w-80 shrink-0 bg-slate-900/90 border-l border-slate-800 flex flex-col text-slate-200 h-full overflow-y-auto select-none p-4 gap-5">
       {/* Panel Title */}
       <div className="flex items-center justify-between border-b border-slate-800 pb-3">
         <div className="flex items-center gap-2">
@@ -84,14 +99,14 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
                 : 'bg-slate-950 text-cyan-400 border border-slate-800'
             }`}
           >
-            Colors: {activePalette.length} / 16
+            Colors: {activePalette.length} / {modeMaxColors}
           </span>
         </div>
 
         {isOverColorLimit && (
           <div className="bg-rose-950/60 border border-rose-800 rounded-lg p-2 text-[11px] text-rose-300 flex items-start gap-1.5">
             <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-            <span>Excede el límite hardware CPC (máx 16 colores). Pulsa "Optimize Palette".</span>
+            <span>Excede el límite hardware CPC (máx {modeMaxColors} colores en {CPC_MODE_SPECS[videoMode].label}). Pulsa "Optimize Palette".</span>
           </div>
         )}
 
@@ -126,11 +141,9 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
             onChange={(e) => setMaxColorsSelect(Number(e.target.value))}
             className="bg-slate-950 text-xs font-mono text-slate-200 border border-slate-800 rounded p-1.5 focus:outline-none cursor-pointer"
           >
-            <option value={2}>2 colores</option>
-            <option value={4}>4 colores</option>
-            <option value={8}>8 colores</option>
-            <option value={12}>12 colores</option>
-            <option value={16}>16 colores</option>
+            {availableColorOptions.map((n) => (
+              <option key={n} value={n}>{n} colores</option>
+            ))}
           </select>
 
           <button

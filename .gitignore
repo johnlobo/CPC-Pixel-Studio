@@ -6,3 +6,7 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# artefactos locales de agentes
+.playwright-mcp/
+.claude/settings.local.json

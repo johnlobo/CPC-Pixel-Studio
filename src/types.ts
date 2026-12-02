@@ -1,5 +1,5 @@
 /**
- * Types and Interfaces for CPC Pixel Studio (Amstrad CPC Mode 0)
+ * Types and Interfaces for CPC Pixel Studio (Amstrad CPC Mode 0 / Mode 1 / Mode 2)
  */
 
 export interface CPCColor {
@@ -9,6 +9,54 @@ export interface CPCColor {
   rgb: [number, number, number];
   hardwareCode: number;
 }
+
+export type CPCVideoMode = 'Mode0' | 'Mode1' | 'Mode2';
+
+export interface CPCModeSpec {
+  mode: CPCVideoMode;
+  label: string;
+  maxWidth: number;
+  maxHeight: number;
+  maxColors: number;
+  /** Pixels packed per byte in CPC video memory (encoding density). */
+  pixelsPerByte: number;
+  /** Hardware pixel aspect ratio, width:height. Mode 0 pixels are 2x as wide as tall. */
+  pixelAspectX: number;
+  pixelAspectY: number;
+}
+
+export const CPC_MODE_SPECS: Record<CPCVideoMode, CPCModeSpec> = {
+  Mode0: {
+    mode: 'Mode0',
+    label: 'Mode 0',
+    maxWidth: 160,
+    maxHeight: 200,
+    maxColors: 16,
+    pixelsPerByte: 2,
+    pixelAspectX: 2,
+    pixelAspectY: 1,
+  },
+  Mode1: {
+    mode: 'Mode1',
+    label: 'Mode 1',
+    maxWidth: 320,
+    maxHeight: 200,
+    maxColors: 4,
+    pixelsPerByte: 4,
+    pixelAspectX: 1,
+    pixelAspectY: 1,
+  },
+  Mode2: {
+    mode: 'Mode2',
+    label: 'Mode 2',
+    maxWidth: 640,
+    maxHeight: 200,
+    maxColors: 2,
+    pixelsPerByte: 8,
+    pixelAspectX: 1,
+    pixelAspectY: 2,
+  },
+};
 
 export type GraphicType = 
   | 'Sprite'
@@ -57,6 +105,7 @@ export type EditorTool =
   | 'rectangle'
   | 'select'
   | 'move'
+  | 'magic-wand'
   | 'mirror-h'
   | 'mirror-v';
 
@@ -78,17 +127,20 @@ export interface SpriteFrame {
 export interface GamePalette {
   id: string;
   name: string;
-  colors: CPCColor[]; // Max 16
+  colors: CPCColor[]; // Bounded by the active video mode's maxColors
   locked: boolean;
 }
 
 export interface CPCValidationResult {
+  mode: CPCVideoMode;
   isCompatible: boolean;
   width: number;
   height: number;
   totalPixels: number;
   colorCount: number;
   maxColors: number;
+  maxWidth: number;
+  maxHeight: number;
   reasons: string[];
 }
 
@@ -103,7 +155,7 @@ export interface ReadabilityScore {
   };
 }
 
-export type AIProviderType = 'gemini' | 'mock' | 'sd_openai';
+export type AIProviderType = 'gemini' | 'mock' | 'pollinations';
 
 export interface AIGenerationRequest {
   prompt: string;

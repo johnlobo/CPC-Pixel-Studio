@@ -42,6 +42,54 @@ export function generateMockPixelArtCanvas(
   const centerX = renderW / 2;
   const lowerPrompt = prompt.toLowerCase();
 
+  const drawKnightBody = () => {
+    // Knight / Character / Hero Sprite
+    const bodyWidth = renderW * (0.42 + (combinedSeed % 3) * 0.06);
+    const bodyHeight = renderH * (0.52 + (combinedSeed % 2) * 0.06);
+
+    // Main Torso / Armor
+    ctx.fillStyle = p1.hex;
+    ctx.fillRect(centerX - bodyWidth / 2, renderH * 0.25, bodyWidth, bodyHeight);
+
+    // Helmet / Head
+    ctx.fillStyle = p2.hex;
+    ctx.fillRect(centerX - bodyWidth * 0.4, renderH * 0.1, bodyWidth * 0.8, bodyHeight * 0.3);
+
+    // Visor / Eyes
+    ctx.fillStyle = p3.hex;
+    ctx.fillRect(centerX - bodyWidth * 0.3, renderH * 0.18, bodyWidth * 0.6, bodyHeight * 0.12);
+
+    // Shoulder Pads
+    ctx.fillStyle = p4.hex;
+    ctx.fillRect(centerX - bodyWidth * 0.6, renderH * 0.28, bodyWidth * 0.22, bodyHeight * 0.25);
+    ctx.fillRect(centerX + bodyWidth * 0.38, renderH * 0.28, bodyWidth * 0.22, bodyHeight * 0.25);
+
+    // Belt / Base
+    ctx.fillRect(centerX - bodyWidth * 0.45, renderH * 0.62, bodyWidth * 0.9, bodyHeight * 0.12);
+
+    return bodyWidth;
+  };
+
+  const drawSwordAccessory = (bodyWidth: number) => {
+    // Smaller sword held at the character's side (hand position)
+    const bladeW = renderW * 0.08;
+    const bladeH = renderH * 0.4;
+    const handX = centerX + bodyWidth * 0.55;
+
+    ctx.fillStyle = p2.hex;
+    ctx.fillRect(handX - bladeW / 2, renderH * 0.18, bladeW, bladeH);
+    ctx.fillRect(handX - bladeW * 0.3, renderH * 0.14, bladeW * 0.6, renderH * 0.05);
+
+    ctx.fillStyle = p3.hex;
+    ctx.fillRect(handX - bladeW * 1.4, renderH * 0.55, bladeW * 2.8, renderH * 0.06);
+
+    ctx.fillStyle = p4.hex;
+    ctx.fillRect(handX - bladeW * 0.4, renderH * 0.61, bladeW * 0.8, renderH * 0.12);
+  };
+
+  const isCharacterPrompt = /caballero|knight|guerrero|warrior|h[eé]roe|hero|soldado|soldier|princesa|princess|mago|wizard|ninja|personaje/.test(lowerPrompt);
+  const hasWeapon = /espada|sword|\barma\b|weapon|dagger/.test(lowerPrompt);
+
   if (lowerPrompt.includes('gato') || lowerPrompt.includes('cat') || lowerPrompt.includes('perro') || lowerPrompt.includes('dog') || lowerPrompt.includes('animal') || lowerPrompt.includes('mascota')) {
     // Animal / Cat Sprite with ears and eyes
     const bodyW = renderW * 0.45;
@@ -72,8 +120,14 @@ export function generateMockPixelArtCanvas(
 
     // Cute Nose
     ctx.fillRect(centerX - bodyW * 0.1, renderH * 0.62, bodyW * 0.2, bodyH * 0.08);
-  } else if (lowerPrompt.includes('espada') || lowerPrompt.includes('sword') || lowerPrompt.includes('arma') || lowerPrompt.includes('weapon') || lowerPrompt.includes('dagger')) {
-    // Sword / Weapon Sprite
+  } else if (isCharacterPrompt) {
+    // Character / Knight / Hero, with weapon accessory if mentioned
+    const bodyWidth = drawKnightBody();
+    if (hasWeapon) {
+      drawSwordAccessory(bodyWidth);
+    }
+  } else if (hasWeapon) {
+    // Sword / Weapon Sprite (standalone, no character mentioned)
     const bladeW = renderW * 0.14;
     const bladeH = renderH * 0.55;
 
@@ -194,41 +248,41 @@ export function generateMockPixelArtCanvas(
     ctx.fillRect(centerX - vehW * 0.4, renderH * 0.75, vehW * 0.2, vehH * 0.25);
     ctx.fillRect(centerX + vehW * 0.2, renderH * 0.75, vehW * 0.2, vehH * 0.25);
   } else {
-    // Knight / Character / Hero Sprite
-    const bodyWidth = renderW * (0.42 + (combinedSeed % 3) * 0.06);
-    const bodyHeight = renderH * (0.52 + (combinedSeed % 2) * 0.06);
-
-    // Main Torso / Armor
-    ctx.fillStyle = p1.hex;
-    ctx.fillRect(centerX - bodyWidth / 2, renderH * 0.25, bodyWidth, bodyHeight);
-
-    // Helmet / Head
-    ctx.fillStyle = p2.hex;
-    ctx.fillRect(centerX - bodyWidth * 0.4, renderH * 0.1, bodyWidth * 0.8, bodyHeight * 0.3);
-
-    // Visor / Eyes
-    ctx.fillStyle = p3.hex;
-    ctx.fillRect(centerX - bodyWidth * 0.3, renderH * 0.18, bodyWidth * 0.6, bodyHeight * 0.12);
-
-    // Shoulder Pads
-    ctx.fillStyle = p4.hex;
-    ctx.fillRect(centerX - bodyWidth * 0.6, renderH * 0.28, bodyWidth * 0.22, bodyHeight * 0.25);
-    ctx.fillRect(centerX + bodyWidth * 0.38, renderH * 0.28, bodyWidth * 0.22, bodyHeight * 0.25);
-
-    // Belt / Base
-    ctx.fillRect(centerX - bodyWidth * 0.45, renderH * 0.62, bodyWidth * 0.9, bodyHeight * 0.12);
+    // Default: Knight / Character / Hero Sprite
+    drawKnightBody();
   }
 
   return canvas.toDataURL('image/png');
 }
 
 export class DefaultAIProvider implements ImageGenerationProvider {
+  private buildMockCandidates(request: AIGenerationRequest, count: number): AICandidate[] {
+    const candidates: AICandidate[] = [];
+    const promptUsed = request.advancedPrompt || request.prompt;
+    const baseTimeSeed = Date.now() + Math.floor(Math.random() * 10000);
+
+    for (let i = 0; i < count; i++) {
+      const currentSeed = baseTimeSeed + (i + 1) * 137;
+      const dataUrl = generateMockPixelArtCanvas(currentSeed, request.prompt, request.width, request.height);
+      candidates.push({
+        id: `mock-cand-${currentSeed}-${i}`,
+        dataUrl,
+        promptUsed,
+        width: request.width,
+        height: request.height,
+        source: 'Mock Engine (Fallback local)',
+      });
+    }
+
+    return candidates;
+  }
+
   async generateCandidates(request: AIGenerationRequest): Promise<AIGenerationResponse> {
     let quotaNotice: QuotaNotice | null = null;
 
     try {
-      if (request.provider === 'gemini') {
-        const response = await fetch('/api/generate-images', {
+      if (request.provider === 'gemini' || request.provider === 'pollinations') {
+        const response = await fetch(`${import.meta.env.BASE_URL}api/generate-images`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(request),
@@ -240,7 +294,13 @@ export class DefaultAIProvider implements ImageGenerationProvider {
             quotaNotice = data.quotaNotice;
           }
           if (data.candidates && data.candidates.length > 0) {
-            return { candidates: data.candidates, quotaNotice };
+            // Real providers (Pollinations especially) may only return 1-3 candidates
+            // due to their own rate limits; fill the rest with the local mock engine.
+            const remaining = 4 - data.candidates.length;
+            const candidates = remaining > 0
+              ? [...data.candidates, ...this.buildMockCandidates(request, remaining)]
+              : data.candidates;
+            return { candidates, quotaNotice };
           }
         }
       }
@@ -248,25 +308,7 @@ export class DefaultAIProvider implements ImageGenerationProvider {
       console.warn('Backend API request failed, falling back to mock provider:', err);
     }
 
-    // Fallback Mock generation: 4 distinct candidate variants with dynamic timestamp seed
-    const candidates: AICandidate[] = [];
-    const promptUsed = request.advancedPrompt || request.prompt;
-    const baseTimeSeed = Date.now() + Math.floor(Math.random() * 10000);
-
-    for (let i = 0; i < 4; i++) {
-      const currentSeed = baseTimeSeed + (i + 1) * 137;
-      const dataUrl = generateMockPixelArtCanvas(currentSeed, request.prompt, request.width, request.height);
-      candidates.push({
-        id: `mock-cand-${currentSeed}-${i}`,
-        dataUrl,
-        promptUsed,
-        width: request.width,
-        height: request.height,
-        source: request.provider === 'gemini' ? 'Gemini Engine (Procedural)' : 'Mock Engine',
-      });
-    }
-
-    return { candidates, quotaNotice };
+    return { candidates: this.buildMockCandidates(request, 4), quotaNotice };
   }
 
   async createVariations(baseImageData: ImageData, count: number = 4): Promise<ImageData[]> {

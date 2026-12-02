@@ -163,6 +163,52 @@ export function floodFill(
 }
 
 /**
+ * Magic Wand: returns the set of pixel coordinates ("x,y" strings) connected to
+ * (startX, startY) that share the exact same color — a non-mutating flood fill,
+ * used to build a selection instead of painting.
+ */
+export function selectSimilarPixels(
+  imageData: ImageData,
+  startX: number,
+  startY: number
+): Set<string> {
+  const width = imageData.width;
+  const height = imageData.height;
+  const selected = new Set<string>();
+
+  if (startX < 0 || startX >= width || startY < 0 || startY >= height) return selected;
+
+  const startRgba = getPixelColor(imageData, startX, startY);
+  const stack: [number, number][] = [[startX, startY]];
+  const visited = new Uint8Array(width * height);
+
+  while (stack.length > 0) {
+    const [x, y] = stack.pop()!;
+    if (x < 0 || x >= width || y < 0 || y >= height) continue;
+    const posIdx = y * width + x;
+    if (visited[posIdx]) continue;
+    visited[posIdx] = 1;
+
+    const currentRgba = getPixelColor(imageData, x, y);
+    const matches =
+      currentRgba[0] === startRgba[0] &&
+      currentRgba[1] === startRgba[1] &&
+      currentRgba[2] === startRgba[2] &&
+      currentRgba[3] === startRgba[3];
+
+    if (matches) {
+      selected.add(`${x},${y}`);
+      stack.push([x + 1, y]);
+      stack.push([x - 1, y]);
+      stack.push([x, y + 1]);
+      stack.push([x, y - 1]);
+    }
+  }
+
+  return selected;
+}
+
+/**
  * Horizontal or Vertical Mirroring.
  */
 export function mirrorImage(imageData: ImageData, axis: 'horizontal' | 'vertical'): ImageData {

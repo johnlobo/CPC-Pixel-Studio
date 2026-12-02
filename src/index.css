@@ -24,3 +24,7 @@
   pointer-events: none;
 }
 
+.soft-crt canvas {
+  filter: blur(0.4px) saturate(1.15) contrast(1.05);
+}
+

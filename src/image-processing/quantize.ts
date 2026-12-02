@@ -48,9 +48,10 @@ export function quantizeToCPC(
  */
 export function optimizePaletteForImage(
   imageData: ImageData,
-  maxColors: number = 16
+  maxColors: number = 16,
+  hardwareCeiling: number = 16
 ): CPCColor[] {
-  const targetMax = Math.min(16, Math.max(2, maxColors));
+  const targetMax = Math.min(hardwareCeiling, Math.max(1, maxColors));
   const data = imageData.data;
 
   // Step 1: Collect pixel colors mapped to CPC 27

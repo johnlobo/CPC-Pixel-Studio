@@ -1,26 +1,28 @@
-import { CPCValidationResult, ReadabilityScore, CPCColor } from '../types';
+import { CPCValidationResult, ReadabilityScore, CPCColor, CPCVideoMode } from '../types';
+import { CPC_MODE_SPECS } from '../types';
 import { CPC_27_PALETTE, findNearestCPCColor, extractActivePalette } from './palette';
 
 /**
- * Validates whether an ImageData complies with Amstrad CPC Mode 0 constraints.
+ * Validates whether an ImageData complies with the given Amstrad CPC video mode's constraints.
  */
-export function validateCPCMode0(imageData: ImageData): CPCValidationResult {
+export function validateCPCMode(imageData: ImageData, mode: CPCVideoMode = 'Mode0'): CPCValidationResult {
+  const spec = CPC_MODE_SPECS[mode];
   const width = imageData.width;
   const height = imageData.height;
   const totalPixels = width * height;
   const reasons: string[] = [];
 
   // Check dimensions
-  if (width > 160 || height > 200) {
-    reasons.push(`Dimensions (${width}x${height}) exceed standard CPC Mode 0 maximum (160x200).`);
+  if (width > spec.maxWidth || height > spec.maxHeight) {
+    reasons.push(`Dimensions (${width}x${height}) exceed ${spec.label} maximum (${spec.maxWidth}x${spec.maxHeight}).`);
   }
 
   // Active colors check
   const activePalette = extractActivePalette(imageData, CPC_27_PALETTE);
   const colorCount = activePalette.length;
 
-  if (colorCount > 16) {
-    reasons.push(`Uses ${colorCount} colors, exceeding Amstrad CPC Mode 0 hardware limit of 16.`);
+  if (colorCount > spec.maxColors) {
+    reasons.push(`Uses ${colorCount} colors, exceeding ${spec.label} hardware limit of ${spec.maxColors}.`);
   }
 
   // Check if any pixels are non-CPC palette colors (allowing slight rounding errors)
@@ -48,12 +50,15 @@ export function validateCPCMode0(imageData: ImageData): CPCValidationResult {
   }
 
   return {
+    mode,
     isCompatible: reasons.length === 0,
     width,
     height,
     totalPixels,
     colorCount,
-    maxColors: 16,
+    maxColors: spec.maxColors,
+    maxWidth: spec.maxWidth,
+    maxHeight: spec.maxHeight,
     reasons,
   };
 }
@@ -61,8 +66,9 @@ export function validateCPCMode0(imageData: ImageData): CPCValidationResult {
 /**
  * Calculates a Sprite Readability Score based on heuristics (contrast, orphan pixels, color efficiency).
  */
-export function calculateReadabilityScore(imageData: ImageData): ReadabilityScore {
+export function calculateReadabilityScore(imageData: ImageData, mode: CPCVideoMode = 'Mode0'): ReadabilityScore {
   const { width, height, data } = imageData;
+  const maxColors = CPC_MODE_SPECS[mode].maxColors;
   if (width === 0 || height === 0) {
     return {
       score: 'Poor',
@@ -122,7 +128,8 @@ export function calculateReadabilityScore(imageData: ImageData): ReadabilityScor
   const activeColorsCount = colorMap.size;
   
   // Contrast score (ideal is high contrast silhouette)
-  const colorCountScore = activeColorsCount >= 2 && activeColorsCount <= 12 ? 100 : activeColorsCount > 16 ? 30 : 70;
+  const goodColorCeiling = Math.max(1, Math.round(maxColors * 0.75));
+  const colorCountScore = activeColorsCount >= 2 && activeColorsCount <= goodColorCeiling ? 100 : activeColorsCount > maxColors ? 30 : 70;
   const orphanPenalty = Math.min(60, (orphanPixelCount / Math.max(1, totalOpaque)) * 200);
   const sizeRatio = (width * height) / (16 * 16);
   const complexityScore = Math.max(0, 100 - (activeColorsCount / Math.max(1, sizeRatio)) * 10);

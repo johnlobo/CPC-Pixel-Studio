@@ -9,6 +9,8 @@ import {
   Check,
   Eye,
   Settings2,
+  ChevronsLeft,
+  ChevronsRight,
 } from 'lucide-react';
 import {
   GraphicType,
@@ -17,6 +19,9 @@ import {
   AIGenerationRequest,
   AICandidate,
   AIProviderType,
+  QuotaNotice,
+  CPCVideoMode,
+  CPC_MODE_SPECS,
 } from '../types';
 import { buildEnhancedPrompt } from '../ai/prompt-builder';
 
@@ -30,8 +35,9 @@ interface AIGeneratorPanelProps {
   onOpenPromptModal: (prompt: string, enhancedPrompt: string) => void;
   currentSize: { width: number; height: number };
   onSizeChange: (width: number, height: number) => void;
+  videoMode: CPCVideoMode;
   advancedPromptOverride: string;
-  onQuotaNotice?: (notice: any) => void;
+  onQuotaNotice?: (notice: QuotaNotice) => void;
   provider: AIProviderType;
   onProviderChange: (provider: AIProviderType) => void;
 }
@@ -48,6 +54,12 @@ const SIZE_PRESETS: SizePreset[] = [
   { label: '80 × 100', width: 80, height: 100 },
   { label: '160 × 200', width: 160, height: 200 },
 ];
+
+const MODE_MAX_PRESET: Record<CPCVideoMode, SizePreset | null> = {
+  Mode0: null,
+  Mode1: { label: '320 × 200', width: 320, height: 200 },
+  Mode2: { label: '640 × 200', width: 640, height: 200 },
+};
 
 const GRAPHIC_TYPES: GraphicType[] = [
   'Sprite',
@@ -82,11 +94,18 @@ export const AIGeneratorPanel: React.FC<AIGeneratorPanelProps> = ({
   onOpenPromptModal,
   currentSize,
   onSizeChange,
+  videoMode,
   advancedPromptOverride,
   onQuotaNotice,
   provider,
   onProviderChange,
 }) => {
+  const modeSpec = CPC_MODE_SPECS[videoMode];
+  const sizePresets = MODE_MAX_PRESET[videoMode]
+    ? [...SIZE_PRESETS, MODE_MAX_PRESET[videoMode]!]
+    : SIZE_PRESETS;
+
+  const [isCollapsed, setIsCollapsed] = useState(false);
   const [prompt, setPrompt] = useState('Pequeño gato negro visto de frente, estilo videojuego arcade de los años 80, cabeza grande, expresión simpática, silueta clara.');
   const [graphicType, setGraphicType] = useState<GraphicType>('Personaje');
   const [style, setStyle] = useState<GraphicStyle>('Amstrad CPC');
@@ -101,7 +120,7 @@ export const AIGeneratorPanel: React.FC<AIGeneratorPanelProps> = ({
       onSizeChange(customWidth, customHeight);
     } else {
       setIsCustomSize(false);
-      const found = SIZE_PRESETS.find((p) => p.label === label);
+      const found = sizePresets.find((p) => p.label === label);
       if (found) {
         onSizeChange(found.width, found.height);
       }
@@ -112,7 +131,7 @@ export const AIGeneratorPanel: React.FC<AIGeneratorPanelProps> = ({
     const w = isCustomSize ? customWidth : currentSize.width;
     const h = isCustomSize ? customHeight : currentSize.height;
 
-    const autoEnhanced = buildEnhancedPrompt(prompt, graphicType, style, w, h);
+    const autoEnhanced = buildEnhancedPrompt(prompt, graphicType, style, w, h, videoMode);
     const finalAdvanced = advancedPromptOverride || autoEnhanced;
 
     onGenerate({
@@ -129,13 +148,13 @@ export const AIGeneratorPanel: React.FC<AIGeneratorPanelProps> = ({
   const handleViewPromptClick = async () => {
     const w = isCustomSize ? customWidth : currentSize.width;
     const h = isCustomSize ? customHeight : currentSize.height;
-    const autoEnhanced = buildEnhancedPrompt(prompt, graphicType, style, w, h);
+    const autoEnhanced = buildEnhancedPrompt(prompt, graphicType, style, w, h, videoMode);
 
     try {
-      const response = await fetch('/api/enhance-prompt', {
+      const response = await fetch(`${import.meta.env.BASE_URL}api/enhance-prompt`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, graphicType, style, width: w, height: h }),
+        body: JSON.stringify({ prompt, graphicType, style, width: w, height: h, videoMode }),
       });
       if (response.ok) {
         const data = await response.json();
@@ -152,14 +171,44 @@ export const AIGeneratorPanel: React.FC<AIGeneratorPanelProps> = ({
     onOpenPromptModal(prompt, advancedPromptOverride || autoEnhanced);
   };
 
-  return (
-    <aside className="w-80 bg-slate-900/90 border-r border-slate-800 flex flex-col text-slate-200 h-full overflow-y-auto select-none p-4 gap-5">
-      {/* Panel Header */}
-      <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
-        <Wand2 className="w-5 h-5 text-amber-400" />
-        <h2 className="font-bold text-slate-100 font-mono text-sm uppercase tracking-wider">
+  if (isCollapsed) {
+    return (
+      <aside className="w-10 shrink-0 bg-slate-900/90 border-r border-slate-800 flex flex-col items-center text-slate-200 h-full select-none py-4 gap-3">
+        <button
+          onClick={() => setIsCollapsed(false)}
+          className="p-1.5 hover:bg-slate-800 rounded text-slate-400 hover:text-slate-200 cursor-pointer"
+          title="Expandir panel IA Generator"
+        >
+          <ChevronsRight className="w-4 h-4" />
+        </button>
+        <Wand2 className="w-4 h-4 text-amber-400" />
+        <span
+          className="text-[10px] font-bold font-mono uppercase tracking-widest text-slate-500"
+          style={{ writingMode: 'vertical-rl' }}
+        >
           AI Generator
-        </h2>
+        </span>
+      </aside>
+    );
+  }
+
+  return (
+    <aside className="w-80 shrink-0 bg-slate-900/90 border-r border-slate-800 flex flex-col text-slate-200 h-full overflow-y-auto select-none p-4 gap-5">
+      {/* Panel Header */}
+      <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
+        <div className="flex items-center gap-2">
+          <Wand2 className="w-5 h-5 text-amber-400" />
+          <h2 className="font-bold text-slate-100 font-mono text-sm uppercase tracking-wider">
+            AI Generator
+          </h2>
+        </div>
+        <button
+          onClick={() => setIsCollapsed(true)}
+          className="p-1 hover:bg-slate-800 rounded text-slate-400 hover:text-slate-200 cursor-pointer"
+          title="Colapsar panel IA"
+        >
+          <ChevronsLeft className="w-4 h-4" />
+        </button>
       </div>
 
       {/* Prompt Area */}
@@ -207,7 +256,7 @@ export const AIGeneratorPanel: React.FC<AIGeneratorPanelProps> = ({
           onChange={(e) => handlePresetChange(e.target.value)}
           className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-xs text-slate-200 font-mono focus:outline-none focus:border-cyan-500/80 cursor-pointer"
         >
-          {SIZE_PRESETS.map((p) => (
+          {sizePresets.map((p) => (
             <option key={p.label} value={p.label}>
               {p.label}
             </option>
@@ -218,14 +267,14 @@ export const AIGeneratorPanel: React.FC<AIGeneratorPanelProps> = ({
         {isCustomSize && (
           <div className="grid grid-cols-2 gap-2 mt-1">
             <div>
-              <span className="text-[10px] text-slate-400 block font-mono">Ancho (px)</span>
+              <span className="text-[10px] text-slate-400 block font-mono">Ancho (px, máx {modeSpec.maxWidth})</span>
               <input
                 type="number"
                 min={8}
-                max={160}
+                max={modeSpec.maxWidth}
                 value={customWidth}
                 onChange={(e) => {
-                  const val = parseInt(e.target.value) || 16;
+                  const val = Math.min(modeSpec.maxWidth, Math.max(8, parseInt(e.target.value) || 16));
                   setCustomWidth(val);
                   onSizeChange(val, customHeight);
                 }}
@@ -233,14 +282,14 @@ export const AIGeneratorPanel: React.FC<AIGeneratorPanelProps> = ({
               />
             </div>
             <div>
-              <span className="text-[10px] text-slate-400 block font-mono">Alto (px)</span>
+              <span className="text-[10px] text-slate-400 block font-mono">Alto (px, máx {modeSpec.maxHeight})</span>
               <input
                 type="number"
                 min={8}
-                max={200}
+                max={modeSpec.maxHeight}
                 value={customHeight}
                 onChange={(e) => {
-                  const val = parseInt(e.target.value) || 24;
+                  const val = Math.min(modeSpec.maxHeight, Math.max(8, parseInt(e.target.value) || 24));
                   setCustomHeight(val);
                   onSizeChange(customWidth, val);
                 }}
@@ -292,6 +341,17 @@ export const AIGeneratorPanel: React.FC<AIGeneratorPanelProps> = ({
             }`}
           >
             Gemini AI
+          </button>
+          <button
+            onClick={() => onProviderChange('pollinations')}
+            className={`px-2 py-0.5 rounded text-[11px] cursor-pointer ${
+              provider === 'pollinations'
+                ? 'bg-emerald-950 text-emerald-400 border border-emerald-800 font-bold'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+            title="Pollinations.ai — IA gratuita sin API key"
+          >
+            Pollinations
           </button>
         </div>
       </div>
@@ -379,7 +439,7 @@ export const AIGeneratorPanel: React.FC<AIGeneratorPanelProps> = ({
             className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:opacity-40 rounded-lg font-bold text-xs flex items-center justify-center gap-2 shadow-xl transition-colors cursor-pointer mt-1"
           >
             <Layers className="w-4 h-4" />
-            Convert to CPC (Variantes Mode 0)
+            Convert to CPC (Variantes {modeSpec.label})
           </button>
         </div>
       )}
