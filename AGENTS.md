@@ -16,7 +16,7 @@ No test suite is configured.
 - `DISABLE_HMR=true`: disables Vite HMR and file watching (AI Studio quirk to prevent flickering during edits). Do not remove this logic from `vite.config.ts`.
 
 ## Architecture
-- Single-page React app. All state lives in `src/App.tsx` (~692 lines).
+- Single-page React app. All state lives in `src/App.tsx`.
 - Entry: `src/main.tsx` → `App`.
 - Express server (`server.ts`) serves Vite middleware in dev, static `dist/` in prod.
 - AI layer: `src/ai/provider.ts` (`DefaultAIProvider`) calls backend first, then falls back to procedural mock canvas generator.
